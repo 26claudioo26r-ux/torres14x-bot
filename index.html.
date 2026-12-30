@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torres14x Bot</title>
+<style>
+body {
+  background:#101018;
+  color:white;
+  font-family:Arial,sans-serif;
+  text-align:center;
+  padding:25px;
+}
+.card {
+  max-width:400px;
+  margin:30px auto;
+  background:#20202b;
+  padding:25px;
+  border-radius:18px;
+}
+input {
+  box-sizing:border-box;
+  width:100%;
+  padding:14px;
+  margin:9px 0;
+  border-radius:9px;
+  border:0;
+  font-size:16px;
+}
+button {
+  padding:14px;
+  width:100%;
+  margin-top:12px;
+  border:0;
+  border-radius:10px;
+  font-size:17px;
+  font-weight:bold;
+}
+#start {background:#9147ff;color:white}
+#stop {background:#e34b4b;color:white}
+#status {color:#b99aff;margin-top:20px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>💜 TORRES14X BOT</h1>
+<p>Mensagens automáticas no Twitch</p>
+
+<input id="username" placeholder="Username da Twitch">
+<input id="token" type="password" placeholder="OAuth Token">
+
+<button id="start" onclick="startBot()">INICIAR BOT</button>
+<button id="stop" onclick="stopBot()">PARAR BOT</button>
+
+<h3 id="status">Desligado</h3>
+<p id="last">À espera...</p>
+</div>
+
+<script>
+let ws = null;
+let timer = null;
+let active = false;
+let joined = false;
+let messages = ["W", "GOATED"];
+let index = 0;
+let channel = "torres14x";
+
+function status(text) {
+  document.getElementById("status").textContent = text;
+}
+
+function startBot() {
+  if (active) return;
+
+  const username = document.getElementById("username")
+    .value.trim().toLowerCase();
+  let token = document.getElementById("token").value.trim();
+
+  if (!username || !token) {
+    status("Preenche o username e o token!");
+    return;
+  }
+
+  token = token.replace(/^oauth:/i, "");
+  active = true;
+  joined = false;
+  index = 0;
+  status("A ligar à Twitch...");
+
+  ws = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
+
+  ws.onopen = () => {
+    ws.send("PASS oauth:" + token);
+    ws.send("NICK " + username);
+  };
+
+  ws.onmessage = (event) => {
+    const lines = event.data.split("\r\n");
+
+    for (const line of lines) {
+      if (line.startsWith("PING")) {
+        ws.send("PONG " + line.substring(5));
+      }
+
+      if (line.includes(" 001 ")) {
+        ws.send("JOIN #" + channel);
+      }
+
+      if (line.includes(" JOIN #" + channel) && !joined) {
+        joined = true;
+        status("Ligado ao chat!");
+
+        sendNext();
+
+        timer = setInterval(sendNext, 60000);
+      }
+
+      if (line.includes("Login authentication failed") ||
+          line.includes("Improperly formatted auth")) {
+        status("Erro de autenticação. Verifica o token.");
+        stopBot();
+      }
+
+      if (line.includes("NOTICE")) {
+        document.getElementById("last").textContent =
+          "Aviso Twitch: " + line;
+      }
+    }
+  };
+
+  ws.onerror = () => {
+    status("Erro de ligação.");
+    stopBot();
+  };
+
+  ws.onclose = () => {
+    if (active) {
+      status("Ligação terminada.");
+      stopBot();
+    }
+  };
+}
+
+function sendNext() {
+  if (!active || !joined || !ws || ws.readyState !== WebSocket.OPEN)
+    return;
+
+  const message = messages[index];
+  ws.send("PRIVMSG #" + channel + " :" + message);
+
+  document.getElementById("last").textContent =
+    "Última mensagem: " + message;
+
+  index = (index + 1) % messages.length;
+}
+
+function stopBot() {
+  active = false;
+  joined = false;
+
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+
+  if (ws) {
+    const old = ws;
+    ws = null;
+    old.close();
+  }
+
+  status("Bot desligado.");
+  document.getElementById("token").value = "";
+}
+</script>
+</body>
+</html>
